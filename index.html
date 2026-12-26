@@ -183,11 +183,15 @@ function toggleSTT(){
     if(!recognition)return alert("지원하지 않는 브라우저입니다.");
     const btn=document.getElementById('stt-toggle-btn');
     if(!isSttActive){
-        isSttActive=true;recognition.start();
-        btn.innerText="음성인식 중..";btn.classList.add('active');
+        isSttActive=true;
+        recognition.start();
+        btn.innerText="음성인식 중..";
+        btn.classList.add('active');
     }else{
-        isSttActive=false;recognition.stop();
-        btn.innerText="음성인식 시작";btn.classList.remove('active');
+        isSttActive=false;
+        recognition.stop();
+        btn.innerText="음성인식 시작";
+        btn.classList.remove('active');
     }
 }
 
@@ -214,74 +218,149 @@ window.addEventListener('wheel',(e)=>{
     setTimeout(()=>wheelLock=false,300);
 },{passive:true});
 
-/* 새 블루투스 반지 터치 이동 감지 */
+/* 세로·가로 화면 모두 지원하는 블루투스 반지 입력 */
+let ringStartX=null;
 let ringStartY=null;
 let ringHandled=false;
 let ringLastTime=0;
 let suppressRingClick=false;
+let suppressClickTimer=null;
+
 const RING_THRESHOLD=24;
 const RING_COOLDOWN=250;
 
+function getScreenAngle(){
+    let angle=0;
+
+    if(screen.orientation && typeof screen.orientation.angle==='number'){
+        angle=screen.orientation.angle;
+    }else if(typeof window.orientation==='number'){
+        angle=window.orientation;
+    }
+
+    return ((angle%360)+360)%360;
+}
+
+/*
+  위로 올림 = 음수 방향 = 레드 +1
+  아래로 내림 = 양수 방향 = 블루 +1
+
+  세로 기본: -dy
+  가로 90도: -dx
+  가로 270도: dx
+*/
+function getRingMovement(dx,dy){
+    const angle=getScreenAngle();
+
+    if(angle===90){
+        return -dx;
+    }
+
+    if(angle===270){
+        return dx;
+    }
+
+    if(angle===180){
+        return -dy;
+    }
+
+    if(Math.abs(dy)>=Math.abs(dx)){
+        return dy;
+    }
+
+    return dx;
+}
+
+function suppressNextRingClick(){
+    suppressRingClick=true;
+
+    if(suppressClickTimer){
+        clearTimeout(suppressClickTimer);
+    }
+
+    suppressClickTimer=setTimeout(()=>{
+        suppressRingClick=false;
+        suppressClickTimer=null;
+    },700);
+}
+
 document.addEventListener('touchstart',(e)=>{
     if(!e.changedTouches||e.changedTouches.length===0)return;
-    ringStartY=e.changedTouches[0].clientY;
+
+    const touch=e.changedTouches[0];
+
+    ringStartX=touch.clientX;
+    ringStartY=touch.clientY;
     ringHandled=false;
 },{passive:true,capture:true});
 
 document.addEventListener('touchmove',(e)=>{
-    if(ringStartY===null||ringHandled)return;
+    if(ringStartX===null||ringStartY===null||ringHandled)return;
     if(isModalOpen()||!isGameStarted)return;
     if(!e.changedTouches||e.changedTouches.length===0)return;
 
-    const currentY=e.changedTouches[0].clientY;
-    const deltaY=currentY-ringStartY;
+    const touch=e.changedTouches[0];
 
-    if(Math.abs(deltaY)<RING_THRESHOLD)return;
+    const dx=touch.clientX-ringStartX;
+    const dy=touch.clientY-ringStartY;
+
+    const movement=getRingMovement(dx,dy);
+
+    if(Math.abs(movement)<RING_THRESHOLD)return;
+
+    ringHandled=true;
+    suppressNextRingClick();
 
     const now=Date.now();
-    if(now-ringLastTime<RING_COOLDOWN){
-        ringHandled=true;
-        suppressRingClick=true;
-        return;
-    }
+
+    if(now-ringLastTime<RING_COOLDOWN)return;
 
     ringLastTime=now;
-    ringHandled=true;
-    suppressRingClick=true;
 
-    if(deltaY<0){
+    if(movement<0){
         changeScore('red',1);
     }else{
         changeScore('blue',1);
     }
 },{passive:true,capture:true});
 
-document.addEventListener('touchend',()=>{
+function resetRingTouch(){
+    ringStartX=null;
     ringStartY=null;
     ringHandled=false;
-},{passive:true,capture:true});
+}
 
-document.addEventListener('touchcancel',()=>{
-    ringStartY=null;
-    ringHandled=false;
-},{passive:true,capture:true});
+document.addEventListener('touchend',resetRingTouch,{
+    passive:true,capture:true
+});
 
-/* 반지의 스와이프 뒤 발생하는 가짜 클릭이 점수를 중복시키지 않도록 처리 */
+document.addEventListener('touchcancel',resetRingTouch,{
+    passive:true,capture:true
+});
+
 document.addEventListener('click',(e)=>{
     if(suppressRingClick){
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
         suppressRingClick=false;
+
+        if(suppressClickTimer){
+            clearTimeout(suppressClickTimer);
+            suppressClickTimer=null;
+        }
     }
 },true);
 
 window.addEventListener('keydown',(e)=>{
     if(isModalOpen())return;
+
     if(['ArrowLeft','PageUp','ArrowUp','p','P'].includes(e.key)){
-        e.preventDefault();changeScore('blue',1);
+        e.preventDefault();
+        changeScore('blue',1);
     }else if(['ArrowRight','PageDown','Enter',' ','ArrowDown','n','N'].includes(e.key)){
-        e.preventDefault();changeScore('red',1);
+        e.preventDefault();
+        changeScore('red',1);
     }
 });
 
@@ -295,10 +374,13 @@ function switchTable(){
     const container=document.getElementById('game-container');
     const minusGroup=document.getElementById('minus-group');
     const isReversed=container.style.flexDirection==='row-reverse';
+
     container.style.flexDirection=isReversed?'row':'row-reverse';
     minusGroup.style.flexDirection=isReversed?'row':'row-reverse';
+
     const bWrapper=document.getElementById('label-wrapper-blue');
     const rWrapper=document.getElementById('label-wrapper-red');
+
     if(!isReversed){
         bWrapper.style.flexDirection='row';
         rWrapper.style.flexDirection='row-reverse';
@@ -306,8 +388,10 @@ function switchTable(){
         bWrapper.style.flexDirection='row-reverse';
         rWrapper.style.flexDirection='row';
     }
+
     const bBtn=document.querySelector('.set-minus-blue');
     const rBtn=document.querySelector('.set-minus-red');
+
     if(!isReversed){
         bBtn.style.left="calc(50% + 35px)";
         rBtn.style.left="calc(50% - 35px)";
@@ -321,15 +405,20 @@ function showNotice(msg){
     document.getElementById('custom-alert-msg').innerText=msg;
     document.getElementById('custom-alert-modal').style.display='flex';
 }
+
 function closeCustomAlert(){
     document.getElementById('custom-alert-modal').style.display='none';
 }
+
 function showQuestion(msg,onYes){
     document.getElementById('custom-confirm-msg').innerHTML=msg;
     document.getElementById('custom-confirm-modal').style.display='flex';
+
     document.getElementById('confirm-yes-btn').onclick=()=>{
-        document.getElementById('custom-confirm-modal').style.display='none';onYes();
+        document.getElementById('custom-confirm-modal').style.display='none';
+        onYes();
     };
+
     document.getElementById('confirm-no-btn').onclick=()=>{
         document.getElementById('custom-confirm-modal').style.display='none';
     };
@@ -341,117 +430,211 @@ async function toggleFullScreen(){
         await requestWakeLock();
     }else{
         await document.exitFullscreen();
-        if(wakeLock){await wakeLock.release();wakeLock=null;}
+        if(wakeLock){
+            await wakeLock.release();
+            wakeLock=null;
+        }
     }
 }
 
 function checkGameModeChange(val){
     const maxS=Math.max(sets.blue,sets.red);
+
     if(isGameStarted&&maxS>=val){
         showQuestion(`경기를 종료하시겠습니까?`,()=>{
-            targetSets=val;endGameImmediately();
+            targetSets=val;
+            endGameImmediately();
         });
-    }else setGameMode(val);
+    }else{
+        setGameMode(val);
+    }
 }
+
 function endGameImmediately(){
     speakScore("경기 종료");
-    document.getElementById('last-result-score').innerText=`블루 ${sets.blue} : ${sets.red} 레드`;
-    document.getElementById('last-result-detail').innerText=`(${setHistory.length>0?setHistory.join(', '):'중도 종료'})`;
+
+    document.getElementById('last-result-score').innerText=
+        `블루 ${sets.blue} : ${sets.red} 레드`;
+
+    document.getElementById('last-result-detail').innerText=
+        `(${setHistory.length>0?setHistory.join(', '):'중도 종료'})`;
+
     document.getElementById('last-result-box').style.display='block';
+
     autoResetAll(true);
 }
+
 function setGameMode(val){
     targetSets=val;
-    document.querySelectorAll('.game-mode-btn').forEach(b=>b.classList.remove('active-btn'));
+
+    document.querySelectorAll('.game-mode-btn').forEach(b=>{
+        b.classList.remove('active-btn');
+    });
+
     document.getElementById(`mode-${val*2-1}`).classList.add('active-btn');
 }
+
 function setInitialServer(player){
     if(isGameStarted)return;
-    initialServer=player;currentServer=player;
+
+    initialServer=player;
+    currentServer=player;
+
     document.getElementById('btn-server-blue').classList.toggle('active-btn',player==='blue');
     document.getElementById('btn-server-red').classList.toggle('active-btn',player==='red');
 }
+
 async function startGame(){
     if(targetSets===null||initialServer===null){
-        showNotice("설정을 완료해주세요.");return;
+        showNotice("설정을 완료해주세요.");
+        return;
     }
+
     await requestWakeLock();
+
     if(!isGameStarted){
-        scores.blue=handicaps.blue;scores.red=handicaps.red;isGameStarted=true;
+        scores.blue=handicaps.blue;
+        scores.red=handicaps.red;
+        isGameStarted=true;
     }
+
     document.getElementById('handicap-modal').style.display='none';
     updateDisplay();
 }
+
 function changeScore(player,delta){
     if(!isGameStarted)return;
+
     if(scores[player]+delta>=0){
         scores[player]+=delta;
-        calculateServer();updateDisplay();
-        if(delta>0)speakScore(currentServer==='blue'?`${scores.blue} 대 ${scores.red}`:`${scores.red} 대 ${scores.blue}`);
+
+        calculateServer();
+        updateDisplay();
+
+        if(delta>0){
+            speakScore(currentServer==='blue'
+                ?`${scores.blue} 대 ${scores.red}`
+                :`${scores.red} 대 ${scores.blue}`);
+        }
+
         checkSetWinner();
     }
 }
+
 function changeSetScore(player,delta){
-    if(sets[player]+delta>=0){sets[player]+=delta;updateDisplay();}
+    if(sets[player]+delta>=0){
+        sets[player]+=delta;
+        updateDisplay();
+    }
 }
+
 function calculateServer(){
-    const total=scores.blue+scores.red,hSum=handicaps.blue+handicaps.red;
+    const total=scores.blue+scores.red;
+    const hSum=handicaps.blue+handicaps.red;
     const other=(initialServer==='blue'?'red':'blue');
-    if(scores.blue>=10&&scores.red>=10)
+
+    if(scores.blue>=10&&scores.red>=10){
         currentServer=(total%2===hSum%2)?initialServer:other;
-    else
-        currentServer=(Math.floor(total/2)%2===Math.floor(hSum/2)%2)?initialServer:other;
+    }else{
+        currentServer=(Math.floor(total/2)%2===Math.floor(hSum/2)%2)
+            ?initialServer:other;
+    }
 }
+
 function checkSetWinner(){
     if((scores.blue>=11||scores.red>=11)&&Math.abs(scores.blue-scores.red)>=2){
         setHistory.push(`${scores.blue}:${scores.red}`);
+
         sets[scores.blue>scores.red?'blue':'red']++;
-        if(sets.blue===targetSets||sets.red===targetSets)endGameImmediately();
-        else{
+
+        if(sets.blue===targetSets||sets.red===targetSets){
+            endGameImmediately();
+        }else{
             speakScore("세트 종료");
-            scores.blue=handicaps.blue;scores.red=handicaps.red;
+
+            scores.blue=handicaps.blue;
+            scores.red=handicaps.red;
+
             initialServer=(initialServer==='blue'?'red':'blue');
-            currentServer=initialServer;updateDisplay();
+            currentServer=initialServer;
+
+            updateDisplay();
         }
     }
 }
+
 function updateDisplay(){
     document.getElementById('score-blue').innerText=scores.blue;
     document.getElementById('score-red').innerText=scores.red;
     document.getElementById('set-blue').innerText=sets.blue;
     document.getElementById('set-red').innerText=sets.red;
-    document.getElementById('area-blue').classList.toggle('serving',currentServer==='blue');
-    document.getElementById('area-red').classList.toggle('serving',currentServer==='red');
+
+    document.getElementById('area-blue').classList.toggle(
+        'serving',currentServer==='blue'
+    );
+
+    document.getElementById('area-red').classList.toggle(
+        'serving',currentServer==='red'
+    );
 }
+
 function speakScore(text){
     window.speechSynthesis.cancel();
+
     const msg=new SpeechSynthesisUtterance(text);
-    msg.lang='ko-KR';window.speechSynthesis.speak(msg);
+    msg.lang='ko-KR';
+
+    window.speechSynthesis.speak(msg);
 }
+
 function adjHandi(p,v){
     const n=handicaps[p]+v;
+
     if(n>=0&&n<=10){
         handicaps[p]=n;
-        if(n>0)handicaps[p==='blue'?'red':'blue']=0;
+
+        if(n>0){
+            handicaps[p==='blue'?'red':'blue']=0;
+        }
+
         document.getElementById('disp-handi-blue').innerText=handicaps.blue;
         document.getElementById('disp-handi-red').innerText=handicaps.red;
     }
 }
+
 function openModifySetup(){
     document.getElementById('handicap-modal').style.display='flex';
 }
+
 function askNewGame(){
     showQuestion("새 경기를 시작할까요?",()=>autoResetAll());
 }
+
 function autoResetAll(keepResult=false){
-    scores={blue:0,red:0};sets={blue:0,red:0};handicaps={blue:0,red:0};
-    targetSets=null;initialServer=null;currentServer=null;
-    isGameStarted=false;setHistory=[];
-    if(!keepResult)document.getElementById('last-result-box').style.display='none';
-    document.querySelectorAll('.game-mode-btn,.server-btn').forEach(b=>b.classList.remove('active-btn'));
+    scores={blue:0,red:0};
+    sets={blue:0,red:0};
+    handicaps={blue:0,red:0};
+
+    targetSets=null;
+    initialServer=null;
+    currentServer=null;
+
+    isGameStarted=false;
+    setHistory=[];
+
+    if(!keepResult){
+        document.getElementById('last-result-box').style.display='none';
+    }
+
+    document.querySelectorAll('.game-mode-btn,.server-btn').forEach(b=>{
+        b.classList.remove('active-btn');
+    });
+
     document.getElementById('disp-handi-blue').innerText='0';
     document.getElementById('disp-handi-red').innerText='0';
+
     updateDisplay();
+
     document.getElementById('handicap-modal').style.display='flex';
 }
 </script>
