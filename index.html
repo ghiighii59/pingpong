@@ -149,10 +149,8 @@ body { font-family:'Malgun Gothic',sans-serif; margin:0; background:#000; color:
 </div>
 
 <script>
-/* 탭을 닫으면 세션 데이터가 정리되도록 sessionStorage 사용 */
 const STORAGE_KEY='pingpong_scoreboard_session_v4';
 
-/* 이전 localStorage 저장 데이터 정리 */
 try{
     localStorage.removeItem('pingpong_scoreboard_state_v3');
 }catch(err){
@@ -297,9 +295,12 @@ document.addEventListener('visibilitychange',async()=>{
 window.addEventListener('pagehide',saveGameState);
 window.addEventListener('beforeunload',saveGameState);
 
-/* 마우스 휠 입력
-   수정: 위로 휠 = 레드 +1
-         아래로 휠 = 블루 +1 */
+/*
+  휠 입력 방향
+  세로 화면:
+  위로 = 레드 +1
+  아래로 = 블루 +1
+*/
 let wheelLock=false;
 
 window.addEventListener('wheel',(e)=>{
@@ -308,8 +309,7 @@ window.addEventListener('wheel',(e)=>{
 
     wheelLock=true;
 
-    /* 기존 방향을 반전 */
-    if(e.deltaY>0){
+    if(e.deltaY<0){
         changeScore('red',1);
     }else{
         changeScore('blue',1);
@@ -333,9 +333,11 @@ function isPortraitMode(){
     return window.matchMedia('(orientation: portrait)').matches;
 }
 
-/* 세로 화면은 Y축만 사용
-   위쪽 이동(dy 음수)=레드
-   아래쪽 이동(dy 양수)=블루 */
+/*
+  세로 화면:
+  위쪽 이동(dy 음수) = 레드
+  아래쪽 이동(dy 양수) = 블루
+*/
 function getRingMovement(dx,dy){
     if(isPortraitMode()){
         return dy;
@@ -723,7 +725,6 @@ function autoResetAll(keepResult=false){
     saveGameState();
 }
 
-/* 페이지를 다시 표시할 때 현재 탭의 경기 상태 복원 */
 restoreGameState();
 </script>
 </body>
