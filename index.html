@@ -149,6 +149,8 @@ body { font-family:'Malgun Gothic',sans-serif; margin:0; background:#000; color:
 </div>
 
 <script>
+const STORAGE_KEY='pingpong_scoreboard_state_v3';
+
 let scores={blue:0,red:0},sets={blue:0,red:0},handicaps={blue:0,red:0};
 let currentServer=null,initialServer=null,targetSets=null,isGameStarted=false,setHistory=[];
 let wakeLock=null;
@@ -156,6 +158,81 @@ let wakeLock=null;
 const recognition=(window.SpeechRecognition||window.webkitSpeechRecognition)
  ? new (window.SpeechRecognition||window.webkitSpeechRecognition)() : null;
 let isSttActive=false;
+
+function saveGameState(){
+    try{
+        const state={
+            scores,sets,handicaps,
+            currentServer,initialServer,targetSets,
+            isGameStarted,setHistory,
+            tableReversed:document.getElementById('game-container').style.flexDirection==='row-reverse',
+            lastResultVisible:document.getElementById('last-result-box').style.display==='block',
+            lastResultScore:document.getElementById('last-result-score').innerText,
+            lastResultDetail:document.getElementById('last-result-detail').innerText
+        };
+        localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
+    }catch(err){
+        console.error('경기 상태 저장 실패:',err);
+    }
+}
+
+function restoreGameState(){
+    try{
+        const saved=localStorage.getItem(STORAGE_KEY);
+        if(!saved)return;
+
+        const state=JSON.parse(saved);
+
+        if(!state || typeof state!=='object')return;
+
+        if(state.scores) scores=state.scores;
+        if(state.sets) sets=state.sets;
+        if(state.handicaps) handicaps=state.handicaps;
+
+        currentServer=state.currentServer??null;
+        initialServer=state.initialServer??null;
+        targetSets=state.targetSets??null;
+        isGameStarted=!!state.isGameStarted;
+        setHistory=Array.isArray(state.setHistory)?state.setHistory:[];
+
+        if(state.tableReversed){
+            document.getElementById('game-container').style.flexDirection='row-reverse';
+            document.getElementById('minus-group').style.flexDirection='row-reverse';
+
+            document.getElementById('label-wrapper-blue').style.flexDirection='row';
+            document.getElementById('label-wrapper-red').style.flexDirection='row-reverse';
+
+            document.querySelector('.set-minus-blue').style.left='calc(50% + 35px)';
+            document.querySelector('.set-minus-red').style.left='calc(50% - 35px)';
+        }
+
+        if(targetSets){
+            document.querySelectorAll('.game-mode-btn').forEach(b=>b.classList.remove('active-btn'));
+            const modeButton=document.getElementById(`mode-${targetSets*2-1}`);
+            if(modeButton)modeButton.classList.add('active-btn');
+        }
+
+        if(initialServer){
+            document.getElementById('btn-server-blue').classList.toggle('active-btn',initialServer==='blue');
+            document.getElementById('btn-server-red').classList.toggle('active-btn',initialServer==='red');
+        }
+
+        document.getElementById('disp-handi-blue').innerText=handicaps.blue;
+        document.getElementById('disp-handi-red').innerText=handicaps.red;
+
+        if(state.lastResultVisible){
+            document.getElementById('last-result-box').style.display='block';
+            document.getElementById('last-result-score').innerText=state.lastResultScore||'';
+            document.getElementById('last-result-detail').innerText=state.lastResultDetail||'';
+        }
+
+        document.getElementById('handicap-modal').style.display=isGameStarted?'none':'flex';
+
+        updateDisplay();
+    }catch(err){
+        console.error('경기 상태 복원 실패:',err);
+    }
+}
 
 if(recognition){
     recognition.lang='ko-KR';
@@ -175,13 +252,13 @@ document.getElementById('stt-toggle-btn').addEventListener('click',toggleSTT);
 document.getElementById('fullScreenBtn').addEventListener('click',toggleFullScreen);
 
 document.addEventListener('fullscreenchange',()=>{
-    const fsBtn=document.getElementById('fullScreenBtn');
-    fsBtn.classList.toggle('active',!!document.fullscreenElement);
+    document.getElementById('fullScreenBtn').classList.toggle('active',!!document.fullscreenElement);
 });
 
 function toggleSTT(){
     if(!recognition)return alert("지원하지 않는 브라우저입니다.");
     const btn=document.getElementById('stt-toggle-btn');
+
     if(!isSttActive){
         isSttActive=true;
         recognition.start();
@@ -203,22 +280,38 @@ async function requestWakeLock(){
         }catch(err){console.error(err);}
     }
 }
+
 document.addEventListener('visibilitychange',async()=>{
-    if(wakeLock!==null&&document.visibilityState==='visible')await requestWakeLock();
+    if(wakeLock!==null&&document.visibilityState==='visible'){
+        await requestWakeLock();
+    }
+    if(document.visibilityState==='hidden'){
+        saveGameState();
+    }
 });
 
-/* 기존 휠 입력 기능 */
+window.addEventListener('pagehide',saveGameState);
+window.addEventListener('beforeunload',saveGameState);
+
+/* 휠 입력: 위로 레드, 아래로 블루 */
 let wheelLock=false;
+
 window.addEventListener('wheel',(e)=>{
     if(isModalOpen()||!isGameStarted||wheelLock)return;
     if(e.deltaY===0)return;
+
     wheelLock=true;
-    if(e.deltaY<0)changeScore('red',1);
-    else changeScore('blue',1);
+
+    if(e.deltaY<0){
+        changeScore('red',1);
+    }else{
+        changeScore('blue',1);
+    }
+
     setTimeout(()=>wheelLock=false,300);
 },{passive:true});
 
-/* 세로·가로 화면 모두 지원하는 블루투스 반지 입력 */
+/* 블루투스 반지 입력 */
 let ringStartX=null;
 let ringStartY=null;
 let ringHandled=false;
@@ -241,28 +334,12 @@ function getScreenAngle(){
     return ((angle%360)+360)%360;
 }
 
-/*
-  위로 올림 = 음수 방향 = 레드 +1
-  아래로 내림 = 양수 방향 = 블루 +1
-
-  세로 기본: -dy
-  가로 90도: -dx
-  가로 270도: dx
-*/
 function getRingMovement(dx,dy){
     const angle=getScreenAngle();
 
-    if(angle===90){
-        return -dx;
-    }
-
-    if(angle===270){
-        return dx;
-    }
-
-    if(angle===180){
-        return -dy;
-    }
+    if(angle===90)return -dx;
+    if(angle===270)return dx;
+    if(angle===180)return -dy;
 
     if(Math.abs(dy)>=Math.abs(dx)){
         return dy;
@@ -274,9 +351,7 @@ function getRingMovement(dx,dy){
 function suppressNextRingClick(){
     suppressRingClick=true;
 
-    if(suppressClickTimer){
-        clearTimeout(suppressClickTimer);
-    }
+    if(suppressClickTimer)clearTimeout(suppressClickTimer);
 
     suppressClickTimer=setTimeout(()=>{
         suppressRingClick=false;
@@ -288,7 +363,6 @@ document.addEventListener('touchstart',(e)=>{
     if(!e.changedTouches||e.changedTouches.length===0)return;
 
     const touch=e.changedTouches[0];
-
     ringStartX=touch.clientX;
     ringStartY=touch.clientY;
     ringHandled=false;
@@ -300,10 +374,8 @@ document.addEventListener('touchmove',(e)=>{
     if(!e.changedTouches||e.changedTouches.length===0)return;
 
     const touch=e.changedTouches[0];
-
     const dx=touch.clientX-ringStartX;
     const dy=touch.clientY-ringStartY;
-
     const movement=getRingMovement(dx,dy);
 
     if(Math.abs(movement)<RING_THRESHOLD)return;
@@ -312,7 +384,6 @@ document.addEventListener('touchmove',(e)=>{
     suppressNextRingClick();
 
     const now=Date.now();
-
     if(now-ringLastTime<RING_COOLDOWN)return;
 
     ringLastTime=now;
@@ -330,13 +401,8 @@ function resetRingTouch(){
     ringHandled=false;
 }
 
-document.addEventListener('touchend',resetRingTouch,{
-    passive:true,capture:true
-});
-
-document.addEventListener('touchcancel',resetRingTouch,{
-    passive:true,capture:true
-});
+document.addEventListener('touchend',resetRingTouch,{passive:true,capture:true});
+document.addEventListener('touchcancel',resetRingTouch,{passive:true,capture:true});
 
 document.addEventListener('click',(e)=>{
     if(suppressRingClick){
@@ -399,6 +465,8 @@ function switchTable(){
         bBtn.style.left="calc(50% - 35px)";
         rBtn.style.left="calc(50% + 35px)";
     }
+
+    saveGameState();
 }
 
 function showNotice(msg){
@@ -472,6 +540,7 @@ function setGameMode(val){
     });
 
     document.getElementById(`mode-${val*2-1}`).classList.add('active-btn');
+    saveGameState();
 }
 
 function setInitialServer(player){
@@ -482,6 +551,8 @@ function setInitialServer(player){
 
     document.getElementById('btn-server-blue').classList.toggle('active-btn',player==='blue');
     document.getElementById('btn-server-red').classList.toggle('active-btn',player==='red');
+
+    saveGameState();
 }
 
 async function startGame(){
@@ -500,6 +571,7 @@ async function startGame(){
 
     document.getElementById('handicap-modal').style.display='none';
     updateDisplay();
+    saveGameState();
 }
 
 function changeScore(player,delta){
@@ -518,6 +590,7 @@ function changeScore(player,delta){
         }
 
         checkSetWinner();
+        saveGameState();
     }
 }
 
@@ -525,6 +598,7 @@ function changeSetScore(player,delta){
     if(sets[player]+delta>=0){
         sets[player]+=delta;
         updateDisplay();
+        saveGameState();
     }
 }
 
@@ -559,6 +633,7 @@ function checkSetWinner(){
             currentServer=initialServer;
 
             updateDisplay();
+            saveGameState();
         }
     }
 }
@@ -569,13 +644,10 @@ function updateDisplay(){
     document.getElementById('set-blue').innerText=sets.blue;
     document.getElementById('set-red').innerText=sets.red;
 
-    document.getElementById('area-blue').classList.toggle(
-        'serving',currentServer==='blue'
-    );
+    document.getElementById('area-blue').classList.toggle('serving',currentServer==='blue');
+    document.getElementById('area-red').classList.toggle('serving',currentServer==='red');
 
-    document.getElementById('area-red').classList.toggle(
-        'serving',currentServer==='red'
-    );
+    saveGameState();
 }
 
 function speakScore(text){
@@ -599,11 +671,14 @@ function adjHandi(p,v){
 
         document.getElementById('disp-handi-blue').innerText=handicaps.blue;
         document.getElementById('disp-handi-red').innerText=handicaps.red;
+
+        saveGameState();
     }
 }
 
 function openModifySetup(){
     document.getElementById('handicap-modal').style.display='flex';
+    saveGameState();
 }
 
 function askNewGame(){
@@ -636,7 +711,12 @@ function autoResetAll(keepResult=false){
     updateDisplay();
 
     document.getElementById('handicap-modal').style.display='flex';
+
+    saveGameState();
 }
+
+/* 페이지를 다시 열었을 때 마지막 경기 복원 */
+restoreGameState();
 </script>
 </body>
 </html>
