@@ -295,12 +295,6 @@ document.addEventListener('visibilitychange',async()=>{
 window.addEventListener('pagehide',saveGameState);
 window.addEventListener('beforeunload',saveGameState);
 
-/*
-  휠 입력 방향
-  세로 화면:
-  위로 = 레드 +1
-  아래로 = 블루 +1
-*/
 let wheelLock=false;
 
 window.addEventListener('wheel',(e)=>{
@@ -318,7 +312,6 @@ window.addEventListener('wheel',(e)=>{
     setTimeout(()=>wheelLock=false,300);
 },{passive:true});
 
-/* 블루투스 반지 입력 */
 let ringStartX=null;
 let ringStartY=null;
 let ringHandled=false;
@@ -333,14 +326,9 @@ function isPortraitMode(){
     return window.matchMedia('(orientation: portrait)').matches;
 }
 
-/*
-  세로 화면:
-  위쪽 이동(dy 음수) = 레드
-  아래쪽 이동(dy 양수) = 블루
-*/
 function getRingMovement(dx,dy){
     if(isPortraitMode()){
-        return dy;
+        return -dy;
     }
 
     const angle=screen.orientation &&
